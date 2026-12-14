@@ -17,4 +17,11 @@ public interface PurchaseReceiptRepository extends JpaRepository<PurchaseReceipt
             from PurchaseReceipt r where r.purchaseId in :purchaseIds
             """)
     List<ReceiptInfo> findInfo(Collection<Long> purchaseIds);
+
+    /** Soma dos comprovantes da conta, sem contar o da compra {@code exceptPurchaseId} (que vai ser trocado). */
+    @Query("""
+            select coalesce(sum(r.sizeBytes), 0) from PurchaseReceipt r, Purchase p
+            where p.id = r.purchaseId and p.card.user.id = :userId and r.purchaseId <> :exceptPurchaseId
+            """)
+    long totalBytesOfUser(Long userId, Long exceptPurchaseId);
 }

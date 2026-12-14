@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface CardRepository extends JpaRepository<Card, Long> {
 
+    long countByUserId(Long userId);
+
     @Query("select c from Card c where c.user.id = :userId order by lower(c.nickname)")
     List<Card> findAllByUserId(Long userId);
 

@@ -75,7 +75,12 @@ public class StatementController {
 
     private static YearMonth parse(String month) {
         try {
-            return YearMonth.parse(month);
+            YearMonth parsed = YearMonth.parse(month);
+            // fora disso não há fatura possível, e um mês absurdo só faria o servidor calcular à toa
+            if (parsed.getYear() < 2000 || parsed.getYear() > 2150) {
+                throw new DateTimeParseException("fora do intervalo", month, 0);
+            }
+            return parsed;
         } catch (DateTimeParseException e) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MONTH", "Mês inválido. Use o formato AAAA-MM.");
         }

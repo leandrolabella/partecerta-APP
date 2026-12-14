@@ -8,6 +8,7 @@ import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -52,7 +53,8 @@ import jakarta.validation.Valid;
 public class AuthController {
 
     /** Login que acertou a senha e espera o código do e-mail. Fica na sessão (ainda anônima) por até 10 minutos. */
-    record PendingLogin(Authentication authentication, Instant expiresAt, boolean remember) implements Serializable {}
+    record PendingLogin(Authentication authentication, Instant expiresAt, boolean remember, int credentialsVersion)
+            implements Serializable {}
 
     static final String PENDING_LOGIN = AuthController.class.getName() + ".PENDING_LOGIN";
     private static final Duration PENDING_TTL = Duration.ofMinutes(10);
@@ -62,11 +64,13 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final SessionAuthenticationStrategy sessionStrategy;
     private final SecurityContextRepository securityContextRepository;
+    private final LoginFailureLimiter failures;
     private final SecurityContextHolderStrategy contextHolder = SecurityContextHolder.getContextHolderStrategy();
 
     public AuthController(AuthService authService, UserService userService,
             AuthenticationManager authenticationManager, SessionAuthenticationStrategy sessionStrategy,
-            SecurityContextRepository securityContextRepository) {
+            SecurityContextRepository securityContextRepository, LoginFailureLimiter failures) {
+        this.failures = failures;
         this.authService = authService;
         this.userService = userService;
         this.authenticationManager = authenticationManager;
@@ -85,7 +89,9 @@ public class AuthController {
     public MeResponse register(@Valid @RequestBody RegisterRequest request,
             HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
         authService.register(request);
-        return completeLogin(authenticate(request.email(), request.password()), false, httpRequest, httpResponse);
+        int version = authService.credentialsVersionOf(request.email());
+        return completeLogin(authenticate(request.email(), request.password()), false, version, httpRequest,
+                httpResponse);
     }
 
     /**
@@ -95,14 +101,23 @@ public class AuthController {
     @PostMapping("/api/v1/auth/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
-        Authentication auth = authenticate(request.email(), request.password());
+        failures.check(request.email());
+        int version = authService.credentialsVersionOf(request.email());
+        Authentication auth;
+        try {
+            auth = authenticate(request.email(), request.password());
+        } catch (BadCredentialsException e) {
+            failures.recordFailure(request.email());
+            throw e;
+        }
         AuthenticatedUser principal = (AuthenticatedUser) auth.getPrincipal();
+        boolean remember = Boolean.TRUE.equals(request.remember());
         if (!authService.isTwoFactorEnabled(principal.id())) {
-            return ResponseEntity.ok(completeLogin(auth, Boolean.TRUE.equals(request.remember()), httpRequest, httpResponse));
+            return ResponseEntity.ok(completeLogin(auth, remember, version, httpRequest, httpResponse));
         }
         // ainda anônimo: só guarda que a senha foi conferida
         httpRequest.getSession(true).setAttribute(PENDING_LOGIN,
-                new PendingLogin(auth, Instant.now().plus(PENDING_TTL), Boolean.TRUE.equals(request.remember())));
+                new PendingLogin(auth, Instant.now().plus(PENDING_TTL), remember, version));
         authService.sendLoginCode(principal.id());
         return ResponseEntity.accepted().body(new TwoFactorChallenge(true, maskEmail(principal.email())));
     }
@@ -114,7 +129,8 @@ public class AuthController {
         AuthenticatedUser principal = (AuthenticatedUser) pending.authentication().getPrincipal();
         authService.verifyLoginCode(principal.id(), request.code());
         httpRequest.getSession().removeAttribute(PENDING_LOGIN);
-        return completeLogin(pending.authentication(), pending.remember(), httpRequest, httpResponse);
+        return completeLogin(pending.authentication(), pending.remember(), pending.credentialsVersion(), httpRequest,
+                httpResponse);
     }
 
     @PostMapping("/api/v1/auth/login/2fa/resend")
@@ -146,9 +162,9 @@ public class AuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(@AuthenticationPrincipal AuthenticatedUser me,
             @Valid @RequestBody ChangePasswordRequest request, HttpServletRequest httpRequest) {
-        authService.changePassword(me.id(), request.currentPassword(), request.newPassword(),
+        User user = authService.changePassword(me.id(), request.currentPassword(), request.newPassword(),
                 httpRequest.getSession().getId());
-        LoginSession.rotateId(httpRequest);
+        LoginSession.keepAfterCredentialsChange(httpRequest, user.getCredentialsVersion());
     }
 
     /** Passo 1 para ativar a verificação em duas etapas: manda o código para o e-mail da conta. */
@@ -163,7 +179,7 @@ public class AuthController {
     public MeResponse enableTwoFactor(@AuthenticationPrincipal AuthenticatedUser me,
             @Valid @RequestBody VerifyCodeRequest request, HttpServletRequest httpRequest) {
         User user = authService.confirmTwoFactorSetup(me.id(), request.code(), httpRequest.getSession().getId());
-        LoginSession.rotateId(httpRequest);
+        LoginSession.keepAfterCredentialsChange(httpRequest, user.getCredentialsVersion());
         return MeResponse.from(user);
     }
 
@@ -181,14 +197,20 @@ public class AuthController {
         HttpSession session = httpRequest.getSession(false);
         if (session != null && session.getAttribute(PENDING_LOGIN) instanceof PendingLogin pending
                 && Instant.now().isBefore(pending.expiresAt())) {
-            return pending;
+            AuthenticatedUser principal = (AuthenticatedUser) pending.authentication().getPrincipal();
+            // a senha mudou (ou as duas etapas foram reativadas) depois que este login conferiu a senha
+            if (authService.credentialsVersion(principal.id()) == pending.credentialsVersion()) {
+                return pending;
+            }
+            session.removeAttribute(PENDING_LOGIN);
         }
         throw ApiException.unprocessable("LOGIN_EXPIRED", "O tempo para digitar o código acabou. Entre de novo.");
     }
 
-    private MeResponse completeLogin(Authentication auth, boolean remember, HttpServletRequest httpRequest,
-            HttpServletResponse httpResponse) {
-        LoginSession.start(httpRequest, remember);
+    private MeResponse completeLogin(Authentication auth, boolean remember, int credentialsVersion,
+            HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+        AuthenticatedUser principal = (AuthenticatedUser) auth.getPrincipal();
+        LoginSession.start(httpRequest, remember, principal.id(), credentialsVersion);
         // novo id de sessão + novo token CSRF, depois grava o SecurityContext na sessão (Postgres)
         sessionStrategy.onAuthentication(auth, httpRequest, httpResponse);
         SecurityContext context = contextHolder.createEmptyContext();

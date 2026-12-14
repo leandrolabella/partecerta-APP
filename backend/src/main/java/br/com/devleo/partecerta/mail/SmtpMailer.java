@@ -47,7 +47,8 @@ public class SmtpMailer implements Mailer {
                 helper.setText(email.text(), email.html());
                 sender.send(message);
             } catch (MessagingException | RuntimeException e) {
-                log.error("Falha ao enviar e-mail \"{}\"", email.subject(), e);
+                // sem o assunto: nos e-mails de código, ele traz o próprio código
+                log.error("Falha ao enviar e-mail", e);
             }
         });
     }

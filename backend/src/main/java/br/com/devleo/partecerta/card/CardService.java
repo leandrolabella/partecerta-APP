@@ -16,6 +16,9 @@ import br.com.devleo.partecerta.user.UserRepository;
 @Service
 public class CardService {
 
+    /** Cartões por conta: bem mais que qualquer família usa, e evita que uma conta encha o banco. */
+    public static final int MAX_CARDS = 30;
+
     private final CardRepository cards;
     private final UserRepository users;
     private final PurchaseRepository purchases;
@@ -37,7 +40,13 @@ public class CardService {
 
     @Transactional
     public Card create(Long userId, CardRequest request) {
-        User user = requireUser(userId);
+        requireUser(userId);
+        // trava a conta: dois cadastros ao mesmo tempo não passam juntos do limite
+        User user = users.lockById(userId).orElseThrow();
+        if (cards.countByUserId(userId) >= MAX_CARDS) {
+            throw ApiException.unprocessable("CARD_LIMIT_REACHED",
+                    "Você chegou ao limite de " + MAX_CARDS + " cartões. Exclua um cartão antigo para cadastrar outro.");
+        }
         String nickname = Names.clean(request.nickname());
         requireUniqueNickname(userId, nickname, null);
         return cards.save(new Card(user, nickname, request.brand(), request.closingDay(), request.dueDay()));

@@ -11,6 +11,9 @@ public interface RecurringChargeRepository extends JpaRepository<RecurringCharge
 
     boolean existsByCardId(Long cardId);
 
+    @Query("select count(r) from RecurringCharge r where r.card.user.id = :userId")
+    long countByUserId(Long userId);
+
     @Query("select count(r) > 0 from RecurringCharge r join r.people person where person.id = :personId")
     boolean existsByPersonId(Long personId);
 

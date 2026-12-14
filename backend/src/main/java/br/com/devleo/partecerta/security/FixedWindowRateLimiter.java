@@ -17,7 +17,11 @@ public class FixedWindowRateLimiter {
     private final int limit;
     private final long windowMillis;
     private final Clock clock;
+    /** Teto de chaves numa janela. Acima dele, chaves novas são recusadas até a janela virar. */
+    static final int MAX_KEYS = 100_000;
+
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong cleanedWindow = new java.util.concurrent.atomic.AtomicLong(-1);
 
     public FixedWindowRateLimiter(int limit, Duration window, Clock clock) {
         this.limit = limit;
@@ -28,13 +32,23 @@ public class FixedWindowRateLimiter {
     /** Registra uma tentativa; devolve false se a chave passou do limite nesta janela. */
     public boolean tryAcquire(String key) {
         long current = clock.millis() / windowMillis;
+        // limpeza das janelas antigas: uma vez por janela, por uma requisição só (não a cada chamada)
+        long cleaned = cleanedWindow.get();
+        if (cleaned != current && cleanedWindow.compareAndSet(cleaned, current)) {
+            windows.values().removeIf(x -> x.id() != current);
+        }
+        if (!windows.containsKey(key) && windows.size() >= MAX_KEYS) {
+            return false;   // endereços demais numa janela: quem é novo espera a próxima
+        }
         Window w = windows.compute(key,
                 (k, old) -> old == null || old.id() != current ? new Window(current, new AtomicInteger()) : old);
-        boolean allowed = w.count().incrementAndGet() <= limit;
-        if (windows.size() > 10_000) {
-            windows.values().removeIf(x -> x.id() != current);   // limpeza preguiçosa das janelas antigas
-        }
-        return allowed;
+        return w.count().incrementAndGet() <= limit;
+    }
+
+    /** A chave já usou todas as tentativas desta janela (não conta uma nova). */
+    public boolean isExhausted(String key) {
+        Window w = windows.get(key);
+        return w != null && w.id() == clock.millis() / windowMillis && w.count().get() >= limit;
     }
 
     /** Segundos até a janela atual acabar (vai no cabeçalho Retry-After). */

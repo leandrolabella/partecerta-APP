@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api/client';
 import { cardsApi } from '../api/endpoints';
 import { BRAND_LABEL, CARD_BRANDS, type Card, type CardBrand, type CardInput } from '../api/types';
-import { Alert, Button, ConfirmDialog, EmptyState, ErrorState, Field, IconButton, Modal, Spinner } from '../components/ui';
+import { Alert, Button, ConfirmDialog, EmptyState, ErrorState, Field, IconButton, Modal, Pagination, Spinner, usePages } from '../components/ui';
 import { statementMonthFor } from '../lib/billing';
 import { monthLabel, todayIso } from '../lib/months';
 import { CARD_MAX, cardNicknameProblem } from '../lib/names';
@@ -11,12 +11,27 @@ import { useLoad } from '../lib/useLoad';
 
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
+/** Cartões por página: 3 linhas de 3 no computador. */
+const CARDS_PER_PAGE = 9;
+
 export function CardsPage() {
   const [params, setParams] = useSearchParams();
   const welcome = (useLocation().state as { welcome?: boolean } | null)?.welcome;
   const cards = useLoad(() => cardsApi.list(), []);
   const [editing, setEditing] = useState<Card | 'new' | null>(params.get('novo') ? 'new' : null);
   const [removing, setRemoving] = useState<Card | null>(null);
+  const list = cards.data ?? [];
+  const paged = usePages(list, CARDS_PER_PAGE);
+  // depois de salvar, abre a página em que o cartão ficou na ordem alfabética
+  const [justSaved, setJustSaved] = useState<number | null>(null);
+  useEffect(() => {
+    if (justSaved === null) return;
+    const index = list.findIndex((c) => c.id === justSaved);
+    if (index >= 0) {
+      paged.showIndex(index);
+      setJustSaved(null);
+    }
+  }, [list, justSaved, paged]);
 
   function closeForm() {
     setEditing(null);
@@ -47,19 +62,29 @@ export function CardsPage() {
           <p>Cadastre os cartões que você empresta para a família.</p>
         </EmptyState>
       ) : (
-        <ul className="wallet">
-          {cards.data.map((c, i) => (
-            <CreditCard key={c.id} card={c} index={i} onEdit={() => setEditing(c)} onRemove={() => setRemoving(c)} />
-          ))}
-        </ul>
+        <>
+          <ul className="wallet">
+            {paged.visible.map((c, i) => (
+              <CreditCard key={c.id} card={c} index={i} onEdit={() => setEditing(c)} onRemove={() => setRemoving(c)} />
+            ))}
+          </ul>
+          <Pagination
+            page={paged.page}
+            pages={paged.pages}
+            onChange={paged.setPage}
+            label="Páginas de cartões"
+            summary={`${paged.from}–${paged.to} de ${cards.data.length} cartões`}
+          />
+        </>
       )}
 
       <Modal open={editing !== null} title={editing === 'new' ? 'Novo cartão' : 'Editar cartão'} onClose={closeForm}>
         {editing !== null && (
           <CardForm
             card={editing === 'new' ? undefined : editing}
-            onSaved={() => {
+            onSaved={(saved) => {
               closeForm();
+              setJustSaved(saved.id);
               cards.reload();
             }}
           />
@@ -81,7 +106,7 @@ export function CardsPage() {
   );
 }
 
-function CardForm({ card, onSaved }: { card?: Card; onSaved: () => void }) {
+function CardForm({ card, onSaved }: { card?: Card; onSaved: (saved: Card) => void }) {
   const [form, setForm] = useState<CardInput>(
     card ?? { nickname: '', brand: 'MASTERCARD', closingDay: 1, dueDay: 10 },
   );
@@ -99,9 +124,7 @@ function CardForm({ card, onSaved }: { card?: Card; onSaved: () => void }) {
     setBusy(true);
     setError(undefined);
     try {
-      if (card) await cardsApi.update(card.id, form);
-      else await cardsApi.create(form);
-      onSaved();
+      onSaved(card ? await cardsApi.update(card.id, form) : await cardsApi.create(form));
     } catch (err) {
       setError(err);
       setBusy(false);

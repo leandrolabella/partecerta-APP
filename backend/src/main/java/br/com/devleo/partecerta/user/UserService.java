@@ -36,6 +36,11 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.Optional<Integer> findCredentialsVersion(String email) {
+        return users.findCredentialsVersionByEmail(User.normalizeEmail(email));
+    }
+
+    @Transactional(readOnly = true)
     public User get(Long id) {
         return users.findById(id)
                 .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "Usuário não encontrado."));

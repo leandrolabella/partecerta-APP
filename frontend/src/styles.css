@@ -882,6 +882,21 @@ button {
     align-items: flex-end;
     justify-content: space-between;
   }
+  /* o título nunca cede espaço para a faixa de cartões: ela é que rola */
+  .acerto-head > div:first-child {
+    flex-shrink: 0;
+  }
+  .acerto-head .card-switch {
+    min-width: 0;
+  }
+  /* muitos cartões: a faixa vai para a linha de baixo, com barra de rolagem fina para quem usa mouse */
+  .acerto-head.is-stacked {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .acerto-head.is-stacked .card-switch {
+    scrollbar-width: thin;
+  }
 }
 
 .card-switch {
@@ -897,6 +912,10 @@ button {
 }
 .card-switch button {
   flex-shrink: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   min-height: 40px;
   padding: 0 16px;
   border: none;
@@ -1218,16 +1237,21 @@ button {
 }
 .tile-person-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
 .tile-person-name {
   font-weight: 700;
   font-size: 1.05rem;
+  line-height: 1.2;
+  min-width: 0;
+  /* até 2 linhas antes de cortar: "Maria Clara" e "Maria Eduarda" não ficam iguais */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .tile-share {
   flex-shrink: 0;
@@ -1387,6 +1411,122 @@ button {
   font-weight: 600;
   color: var(--muted);
   text-decoration: none;
+}
+.who-option {
+  max-width: 96px;
+}
+.who-name {
+  max-width: 100%;
+  text-align: center;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.who-none {
+  /* depois de quem já está marcado e do "+ Pessoa" */
+  order: 1;
+  align-self: center;
+  margin: 0;
+}
+.search-input {
+  /* o campo usa o estilo dos outros campos; a lupa fica por cima, à esquerda */
+  position: relative;
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+.search-input svg {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.search-input input,
+.field .search-input input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px 0 44px;
+  border: 1.5px solid var(--field-line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font: inherit;
+  color: var(--ink);
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.search-input input:focus,
+.field .search-input input:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 4px rgb(23 21 31 / 0.08);
+}
+.pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.pagination .icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.pagination-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pagination-pages button {
+  min-width: 40px;
+  height: 40px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.pagination-pages button:hover {
+  background: var(--surface-2);
+}
+.pagination-pages button[aria-current='page'] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.pagination-gap {
+  padding: 0 2px;
+  color: var(--muted);
+}
+.pagination-summary {
+  margin-left: auto;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+/* celular: setas e números numa linha centralizada, o resumo numa linha só dele */
+@media (max-width: 719px) {
+  .pagination {
+    justify-content: center;
+    gap: 2px;
+  }
+  .pagination-pages {
+    gap: 2px;
+  }
+  .pagination-pages button {
+    min-width: 36px;
+    padding: 0 6px;
+  }
+  .pagination-summary {
+    flex-basis: 100%;
+    margin-left: 0;
+    text-align: center;
+  }
 }
 .who-option .avatar-bubble {
   transition: transform 0.25s var(--ease-spring), box-shadow 0.2s;
@@ -2393,6 +2533,15 @@ h3 {
   gap: 6px;
   font-size: 0.85rem;
   color: var(--muted);
+}
+.split-names {
+  /* linha própria, no máximo 2 linhas: nomes longos não esticam o item */
+  flex: 1 1 100%;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .recurring-amount-col {
   text-align: right;

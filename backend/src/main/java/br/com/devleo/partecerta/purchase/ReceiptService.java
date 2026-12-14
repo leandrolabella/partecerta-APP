@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import br.com.devleo.partecerta.common.error.ApiException;
+import br.com.devleo.partecerta.user.UserRepository;
 import br.com.devleo.partecerta.purchase.PurchaseDtos.ReceiptInfo;
 
 /**
@@ -38,12 +39,17 @@ public class ReceiptService {
         }
     }
 
+    /** Cota de comprovantes por conta: o banco (e o disco) é compartilhado entre todas as contas. */
+    static final long MAX_BYTES_PER_USER = 200L * 1024 * 1024;
+
     private final PurchaseService purchaseService;
     private final PurchaseReceiptRepository receipts;
+    private final UserRepository users;
 
-    public ReceiptService(PurchaseService purchaseService, PurchaseReceiptRepository receipts) {
+    public ReceiptService(PurchaseService purchaseService, PurchaseReceiptRepository receipts, UserRepository users) {
         this.purchaseService = purchaseService;
         this.receipts = receipts;
+        this.users = users;
     }
 
     /** Anexa o comprovante à compra, substituindo o anterior se houver. */
@@ -60,6 +66,12 @@ public class ReceiptService {
         FileType type = detect(data).orElseThrow(() -> new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                 "UNSUPPORTED_FILE", "Envie uma foto (JPG, PNG ou WebP) ou um PDF."));
         String name = cleanFileName(file.getOriginalFilename(), type);
+        // trava a conta: dois envios ao mesmo tempo não passam juntos da cota
+        users.lockById(userId);
+        if (receipts.totalBytesOfUser(userId, purchaseId) + data.length > MAX_BYTES_PER_USER) {
+            throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "RECEIPT_QUOTA_EXCEEDED",
+                    "Você chegou ao limite de 200 MB em comprovantes. Remova comprovantes antigos para anexar novos.");
+        }
 
         PurchaseReceipt receipt = receipts.findById(purchaseId)
                 .map(existing -> {

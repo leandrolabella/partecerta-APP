@@ -231,6 +231,102 @@ export function ConfirmDialog({
   );
 }
 
+/** Fatia uma lista em páginas. A página fica dentro do intervalo quando a lista encolhe. */
+export function usePages<T>(items: T[], perPage: number) {
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(items.length / perPage));
+  const current = Math.min(page, pages - 1);
+  return {
+    page: current,
+    pages,
+    setPage,
+    /** Vai para a página em que está o item de índice {@code index}. */
+    showIndex: (index: number) => setPage(Math.floor(index / perPage)),
+    visible: items.slice(current * perPage, (current + 1) * perPage),
+    from: current * perPage + 1,
+    to: Math.min(items.length, (current + 1) * perPage),
+  };
+}
+
+/** Páginas a mostrar: a primeira, a última e as vizinhas da atual; "gap" vira reticências. */
+function pageItems(page: number, pages: number): (number | 'gap')[] {
+  const keep = new Set([0, pages - 1, page - 1, page, page + 1].filter((n) => n >= 0 && n < pages));
+  const sorted = [...keep].sort((a, b) => a - b);
+  const out: (number | 'gap')[] = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push('gap');
+    out.push(n);
+  });
+  return out;
+}
+
+/** Navegação entre páginas de uma lista: anterior, números (com reticências), próxima e "1–12 de 50". */
+export function Pagination({
+  page,
+  pages,
+  onChange,
+  summary,
+  label,
+}: {
+  page: number;
+  pages: number;
+  onChange: (page: number) => void;
+  summary: string;
+  label: string;
+}) {
+  const nav = useRef<HTMLElement>(null);
+  if (pages <= 1) return null;
+  const go = (n: number) => {
+    onChange(n);
+    // volta para o começo da lista: a seção em que ela está, ou o topo da página
+    const section = nav.current?.closest('section');
+    if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  return (
+    <nav className="pagination" aria-label={label} ref={nav}>
+      <button type="button" className="icon-btn" aria-label="Página anterior" disabled={page === 0} onClick={() => go(page - 1)}>
+        <Icon name="chevronLeft" size={18} />
+      </button>
+      <span className="pagination-pages">
+        {pageItems(page, pages).map((n, i) =>
+          n === 'gap' ? (
+            <span key={`gap-${i}`} className="pagination-gap" aria-hidden="true">
+              …
+            </span>
+          ) : (
+            <button
+              key={n}
+              type="button"
+              aria-label={`Página ${n + 1} de ${pages}`}
+              aria-current={n === page ? 'page' : undefined}
+              onClick={() => go(n)}
+            >
+              {n + 1}
+            </button>
+          ),
+        )}
+      </span>
+      <button type="button" className="icon-btn" aria-label="Próxima página" disabled={page === pages - 1} onClick={() => go(page + 1)}>
+        <Icon name="chevronRight" size={18} />
+      </button>
+      <span className="pagination-summary" aria-live="polite">
+        {summary}
+      </span>
+    </nav>
+  );
+}
+
+/** Campo de busca pequeno, para filtrar listas longas. */
+export function SearchInput({ value, onChange, placeholder, label }: { value: string; onChange: (v: string) => void; placeholder: string; label: string }) {
+  return (
+    <label className="search-input">
+      <Icon name="search" size={18} />
+      <input type="search" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
 /** Bolinha com as iniciais na cor da pessoa. */
 /** Até 3 avatares sobrepostos e um "+N" para o resto: as pessoas de uma compra dividida. */
 export function AvatarStack({

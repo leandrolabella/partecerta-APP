@@ -21,7 +21,14 @@ export function statementMonthFor(purchaseDateIso: string, closingDay: number, d
 /** "Você, Bia e Caio": nomes de quem divide uma compra. */
 export function joinNames(people: { name: string; owner: boolean }[]): string {
   const names = people.map((p) => (p.owner ? 'Você' : p.name));
+  // com muita gente, a lista inteira vira um bloco enorme: mostra 2 nomes e a contagem do resto
+  if (names.length > 3) return `${names[0]}, ${names[1]} e mais ${names.length - 2} pessoas`;
   return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+}
+
+/** Texto sem acento e em minúsculas, para buscar "joao" e achar "João". */
+export function searchKey(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 }
 
 /** Divisão entre pessoas, igual ao backend: a sobra vai um centavo por pessoa, a partir da 1ª. */

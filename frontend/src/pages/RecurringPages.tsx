@@ -16,9 +16,12 @@ import {
   IconButton,
   Modal,
   MoneyInput,
+  Pagination,
+  SearchInput,
   Spinner,
+  usePages,
 } from '../components/ui';
-import { joinNames, splitShares } from '../lib/billing';
+import { joinNames, searchKey, splitShares } from '../lib/billing';
 import { personColor } from '../lib/colors';
 import { formatMoney } from '../lib/money';
 import { addMonths, currentMonth, monthLabel, shortMonthLabel } from '../lib/months';
@@ -72,6 +75,7 @@ function statusLabel(r: Recurring, status: Status): string {
 export function RecurringListPage() {
   const flash = (useLocation().state as { flash?: string } | null)?.flash;
   const data = useLoad(() => recurringApi.list(), []);
+  const [query, setQuery] = useState('');
 
   if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
   if (!data.data)
@@ -82,9 +86,17 @@ export function RecurringListPage() {
     );
 
   const all = data.data.map((r) => ({ r, status: statusOf(r) }));
-  const running = all.filter((x) => x.status.kind !== 'ended');
-  const ended = all.filter((x) => x.status.kind === 'ended');
-  const monthly = running
+  // a busca olha a descrição, o cartão e os nomes de quem divide
+  const key = searchKey(query);
+  const found = key
+    ? all.filter(({ r }) =>
+        [r.description, r.cardNickname, ...r.people.map((p) => (p.owner ? 'Você' : p.name))].some((t) => searchKey(t).includes(key)),
+      )
+    : all;
+  const running = found.filter((x) => x.status.kind !== 'ended');
+  const ended = found.filter((x) => x.status.kind === 'ended');
+  const monthly = all
+    .filter((x) => x.status.kind !== 'ended')
     .filter((x) => x.status.kind === 'active')
     .reduce((sum, x) => sum + Math.round(priceNow(x.r) * 100), 0);
 
@@ -113,13 +125,33 @@ export function RecurringListPage() {
         </EmptyState>
       ) : (
         <>
+          {all.length > SEARCH_FROM && (
+            <SearchInput
+              label="Buscar recorrente"
+              placeholder="Buscar por nome, cartão ou pessoa"
+              value={query}
+              onChange={setQuery}
+            />
+          )}
+          {found.length === 0 && (
+            <p className="muted">
+              Nenhuma recorrente com "{query.trim()}".{' '}
+              <button type="button" className="link-btn" onClick={() => setQuery('')}>
+                Limpar busca
+              </button>
+            </p>
+          )}
           {running.length > 0 && (
             <section className="recurring-section" aria-labelledby="rec-ativas">
               <div className="section-head">
                 <h2 id="rec-ativas">Ativas</h2>
-                {monthly > 0 && <span className="muted small">{formatMoney(monthly / 100)} por mês</span>}
+                {key ? (
+                  <span className="muted small">{running.length} encontradas</span>
+                ) : (
+                  monthly > 0 && <span className="muted small">{formatMoney(monthly / 100)} por mês</span>
+                )}
               </div>
-              <RecurringList items={running} />
+              <RecurringList key={key} items={running} label="Páginas de recorrentes ativas" />
             </section>
           )}
           {ended.length > 0 && (
@@ -127,7 +159,7 @@ export function RecurringListPage() {
               <div className="section-head">
                 <h2 id="rec-encerradas">Encerradas</h2>
               </div>
-              <RecurringList items={ended} />
+              <RecurringList key={key} items={ended} label="Páginas de recorrentes encerradas" />
             </section>
           )}
         </>
@@ -136,10 +168,17 @@ export function RecurringListPage() {
   );
 }
 
-function RecurringList({ items }: { items: { r: Recurring; status: Status }[] }) {
+/** Recorrentes por página, em cada seção. */
+const RECURRING_PER_PAGE = 20;
+/** A partir de quantas recorrentes aparece a busca. */
+const SEARCH_FROM = 8;
+
+function RecurringList({ items, label }: { items: { r: Recurring; status: Status }[]; label: string }) {
+  const paged = usePages(items, RECURRING_PER_PAGE);
   return (
+    <>
     <ul className="recurring-list">
-      {items.map(({ r, status }, i) => (
+      {paged.visible.map(({ r, status }, i) => (
         <li key={r.id} className={status.kind === 'ended' ? 'recurring-ended' : undefined} style={{ ['--i' as string]: i }}>
           <Link to={`/recorrentes/${r.id}`} className="recurring-row">
             <AvatarStack people={r.people} size={40} />
@@ -147,7 +186,7 @@ function RecurringList({ items }: { items: { r: Recurring; status: Status }[] })
               <span className="recurring-desc">{r.description}</span>
               <span className="recurring-meta">
                 {r.cardNickname}
-                {r.people.length > 1 && <> · dividida: {joinNames(r.people)}</>}
+                {r.people.length > 1 && <span className="split-names" title={joinNames(r.people)}>dividida: {joinNames(r.people)}</span>}
                 <span className={status.kind === 'active' ? 'pill pill-lime pill-icon' : 'pill pill-icon'}>
                   <Icon name="repeat" size={12} />
                   {statusLabel(r, status)}
@@ -162,6 +201,14 @@ function RecurringList({ items }: { items: { r: Recurring; status: Status }[] })
         </li>
       ))}
     </ul>
+    <Pagination
+      page={paged.page}
+      pages={paged.pages}
+      onChange={paged.setPage}
+      label={label}
+      summary={`${paged.from}–${paged.to} de ${items.length}`}
+    />
+    </>
   );
 }
 

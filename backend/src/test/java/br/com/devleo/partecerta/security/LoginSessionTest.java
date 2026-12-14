@@ -13,7 +13,7 @@ class LoginSessionTest {
     @Test
     void loginVence180DiasDepoisDoInicio() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        LoginSession.start(request, true);
+        LoginSession.start(request, true, 1L, 0);
         Instant now = Instant.now();
         assertThat(LoginSession.isExpired(request.getSession(), now.plus(Duration.ofDays(179)))).isFalse();
         assertThat(LoginSession.isExpired(request.getSession(), now.plus(Duration.ofDays(181)))).isTrue();

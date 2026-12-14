@@ -23,6 +23,8 @@ public final class LoginSession {
 
     static final String STARTED_AT = LoginSession.class.getName() + ".STARTED_AT";
     private static final String REMEMBERED = LoginSession.class.getName() + ".REMEMBERED";
+    static final String USER_ID = LoginSession.class.getName() + ".USER_ID";
+    static final String CREDENTIALS_VERSION = LoginSession.class.getName() + ".CREDENTIALS_VERSION";
 
     private LoginSession() {}
 
@@ -30,8 +32,10 @@ public final class LoginSession {
      * Marca o início do login. Sempre grava os dois prazos: a sessão pode ser a de um login anterior neste
      * navegador, e o que vale é a escolha de agora.
      */
-    public static void start(HttpServletRequest request, boolean remember) {
+    public static void start(HttpServletRequest request, boolean remember, long userId, int credentialsVersion) {
         HttpSession session = request.getSession(true);
+        session.setAttribute(USER_ID, userId);
+        session.setAttribute(CREDENTIALS_VERSION, credentialsVersion);
         session.setAttribute(STARTED_AT, Instant.now().toEpochMilli());
         session.setAttribute(REMEMBERED, remember);
         session.setMaxInactiveInterval((int) (remember ? IDLE_REMEMBERED : IDLE).toSeconds());
@@ -43,6 +47,25 @@ public final class LoginSession {
         HttpSession session = request.getSession();
         keepCookie(request, Boolean.TRUE.equals(session.getAttribute(REMEMBERED)));
         request.changeSessionId();
+    }
+
+    /** Depois de trocar a senha ou ativar as duas etapas nesta sessão: ela continua valendo com a versão nova. */
+    public static void keepAfterCredentialsChange(HttpServletRequest request, int newVersion) {
+        request.getSession().setAttribute(CREDENTIALS_VERSION, newVersion);
+        rotateId(request);
+    }
+
+    /**
+     * O login é de antes da última troca de senha ou ativação das duas etapas. Vale também para o login que
+     * estava em andamento quando a troca aconteceu: ele guardou a versão lida antes de conferir a senha.
+     * Sessões abertas antes desta regra não têm a marca e seguem valendo.
+     */
+    static boolean isRevoked(HttpSession session, java.util.function.LongFunction<java.util.Optional<Integer>> current) {
+        if (session.getAttribute(USER_ID) instanceof Long userId
+                && session.getAttribute(CREDENTIALS_VERSION) instanceof Integer version) {
+            return !current.apply(userId).map(version::equals).orElse(false);
+        }
+        return false;
     }
 
     static boolean isExpired(HttpSession session, Instant now) {

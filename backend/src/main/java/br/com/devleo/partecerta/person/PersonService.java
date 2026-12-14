@@ -15,6 +15,9 @@ import br.com.devleo.partecerta.user.UserRepository;
 @Service
 public class PersonService {
 
+    /** Pessoas por conta (contando você). */
+    public static final int MAX_PEOPLE = 100;
+
     private final PersonRepository people;
     private final UserRepository users;
     private final PurchaseRepository purchases;
@@ -41,7 +44,12 @@ public class PersonService {
 
     @Transactional
     public Person create(Long userId, String name) {
-        User user = requireUser(userId);
+        requireUser(userId);
+        User user = users.lockById(userId).orElseThrow();
+        if (people.countByUserId(userId) >= MAX_PEOPLE) {
+            throw ApiException.unprocessable("PERSON_LIMIT_REACHED",
+                    "Você chegou ao limite de " + MAX_PEOPLE + " pessoas. Exclua alguém que não usa mais o cartão para adicionar outra.");
+        }
         String trimmed = Names.clean(name);
         requireUniqueName(userId, trimmed, null);
         return people.save(new Person(user, trimmed, false));

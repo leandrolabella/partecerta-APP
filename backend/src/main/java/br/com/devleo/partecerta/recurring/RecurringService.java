@@ -17,6 +17,7 @@ import br.com.devleo.partecerta.card.CardService;
 import br.com.devleo.partecerta.common.error.ApiException;
 import br.com.devleo.partecerta.person.Person;
 import br.com.devleo.partecerta.person.PersonService;
+import br.com.devleo.partecerta.user.UserRepository;
 import br.com.devleo.partecerta.recurring.RecurringDtos.CreateRecurringRequest;
 import br.com.devleo.partecerta.recurring.RecurringDtos.EndRequest;
 import br.com.devleo.partecerta.recurring.RecurringDtos.PriceRequest;
@@ -28,16 +29,35 @@ public class RecurringService {
     private final RecurringChargeRepository charges;
     private final CardService cardService;
     private final PersonService personService;
+    private final UserRepository users;
 
-    public RecurringService(RecurringChargeRepository charges, CardService cardService, PersonService personService) {
+    public RecurringService(RecurringChargeRepository charges, CardService cardService, PersonService personService,
+            UserRepository users) {
+        this.users = users;
         this.charges = charges;
         this.cardService = cardService;
         this.personService = personService;
     }
 
+    /** Datas aceitas para a primeira cobrança. Fora disso é erro de digitação, ou abuso. */
+    static final LocalDate MIN_START = LocalDate.of(2000, 1, 1);
+    static final LocalDate MAX_START = LocalDate.of(2099, 12, 31);
+
+    /** Cobranças recorrentes por conta. */
+    static final int MAX_RECURRING = 200;
+
+    /** Mudanças de valor por cobrança: uma por ano por 50 anos já sobra. */
+    static final int MAX_PRICES = 120;
+
     @Transactional
     public RecurringCharge create(Long userId, Long cardId, CreateRecurringRequest request) {
+        requireValidStart(request.startDate());
         Card card = cardService.get(userId, cardId);
+        users.lockById(userId);
+        if (charges.countByUserId(userId) >= MAX_RECURRING) {
+            throw ApiException.unprocessable("RECURRING_LIMIT_REACHED",
+                    "Você chegou ao limite de " + MAX_RECURRING + " cobranças recorrentes. Exclua as que já acabaram para criar outra.");
+        }
         List<Person> people = resolvePeople(userId, request.personIds());
         requireSplittable(request.amount(), people.size());
         RecurringCharge charge = new RecurringCharge(card, people, request.description().trim(), request.startDate(),
@@ -48,6 +68,7 @@ public class RecurringService {
     /** Edita os dados (até o cartão). As faturas em que cai cada cobrança são recalculadas. */
     @Transactional
     public RecurringCharge update(Long userId, Long id, UpdateRecurringRequest request) {
+        requireValidStart(request.startDate());
         RecurringCharge charge = get(userId, id);
         Card card = cardService.get(userId, request.cardId());
         List<Person> people = resolvePeople(userId, request.personIds());
@@ -70,6 +91,12 @@ public class RecurringService {
         if (from.isBefore(charge.getFirstYearMonth())) {
             throw ApiException.unprocessable("PRICE_BEFORE_START",
                     "O novo valor precisa começar na fatura da primeira cobrança ou depois dela.");
+        }
+        requireWithinTerm(charge, from);
+        boolean replaces = charge.getPrices().stream().anyMatch(p -> p.getFromYearMonth().equals(from));
+        if (!replaces && charge.getPrices().size() >= MAX_PRICES) {
+            throw ApiException.unprocessable("TOO_MANY_PRICES",
+                    "Esta cobrança já tem " + MAX_PRICES + " mudanças de valor. Remova alguma antes de criar outra.");
         }
         requireSplittable(request.amount(), charge.getPeople().size());
         charge.setPrice(from, request.amount());
@@ -98,6 +125,9 @@ public class RecurringService {
         if (last != null && last.isBefore(charge.getFirstYearMonth())) {
             throw ApiException.unprocessable("END_BEFORE_START",
                     "A última cobrança não pode ser antes da primeira. Se ela nunca foi cobrada, exclua a recorrência.");
+        }
+        if (last != null) {
+            requireWithinTerm(charge, last);
         }
         charge.end(last);
         return charge;
@@ -140,6 +170,21 @@ public class RecurringService {
     }
 
     /** Cada pessoa precisa de pelo menos 1 centavo por cobrança. */
+    private static void requireValidStart(LocalDate startDate) {
+        if (startDate.isBefore(MIN_START) || startDate.isAfter(MAX_START)) {
+            throw ApiException.unprocessable("INVALID_START_DATE", "A data da primeira cobrança precisa estar entre "
+                    + MIN_START.getYear() + " e " + MAX_START.getYear() + ".");
+        }
+    }
+
+    /** Um mês de valor ou de encerramento não pode passar do prazo máximo (50 anos) desde a primeira cobrança. */
+    private static void requireWithinTerm(RecurringCharge charge, YearMonth month) {
+        if (month.isAfter(charge.getFirstYearMonth().plusMonths(RecurringDtos.MAX_CHARGES - 1L))) {
+            throw ApiException.unprocessable("MONTH_TOO_FAR",
+                    "O mês informado passa de 50 anos depois da primeira cobrança.");
+        }
+    }
+
     private static void requireSplittable(BigDecimal amount, int people) {
         if (amount.movePointRight(2).longValue() < people) {
             throw ApiException.unprocessable("AMOUNT_TOO_SMALL",

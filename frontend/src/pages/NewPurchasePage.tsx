@@ -5,8 +5,8 @@ import { cardsApi, peopleApi, purchasesApi, recurringApi } from '../api/endpoint
 import { BRAND_LABEL, type Card, type Person, type Purchase, type Recurring } from '../api/types';
 import { Icon } from '../components/Icon';
 import { ReceiptPicker } from '../components/ReceiptPicker';
-import { Alert, Avatar, AvatarStack, Button, EmptyState, ErrorState, Field, MoneyInput, Spinner } from '../components/ui';
-import { joinNames, splitInstallments, splitShares, statementMonthFor } from '../lib/billing';
+import { Alert, Avatar, AvatarStack, Button, EmptyState, ErrorState, Field, MoneyInput, SearchInput, Spinner } from '../components/ui';
+import { joinNames, searchKey, splitInstallments, splitShares, statementMonthFor } from '../lib/billing';
 import { personColor } from '../lib/colors';
 import { formatMoney } from '../lib/money';
 import { addMonths, currentMonth, monthLabel, shortMonthLabel, todayIso } from '../lib/months';
@@ -18,6 +18,9 @@ const PREVIEW_BARS = 12;
 const MAX_CHARGES_SLIDER = 60;
 
 type Kind = 'compra' | 'recorrente';
+
+/** A partir de quantas pessoas (ou cartões) aparece o campo de busca. */
+const SEARCH_FROM = 8;
 
 export function NewPurchasePage() {
   const data = useLoad(() => Promise.all([cardsApi.list(), peopleApi.list()]), []);
@@ -88,6 +91,17 @@ export function PurchaseForm({
   const recurring = kind === 'recorrente';
   const [cardId, setCardId] = useState<number>(() => source?.cardId ?? initialCard(cards, params.get('cartao')));
   const [personIds, setPersonIds] = useState<number[]>(source?.people.map((p) => p.id) ?? [owner.id]);
+  const [personQuery, setPersonQuery] = useState('');
+  const [cardQuery, setCardQuery] = useState('');
+  // na busca, quem já está marcado continua à vista, para dar para desmarcar
+  const personKey = searchKey(personQuery);
+  const shownPeople = personKey
+    ? people.filter((p) => personIds.includes(p.id) || searchKey(p.owner ? 'Você' : p.name).includes(personKey))
+    : people;
+  const cardKey = searchKey(cardQuery);
+  const shownCards = cards
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => !cardKey || c.id === cardId || searchKey(c.nickname).includes(cardKey));
   const [description, setDescription] = useState(source?.description ?? '');
   const [cents, setCents] = useState(() =>
     editing ? Math.round(editing.totalAmount * 100) : editingRecurring ? Math.round(priceNow(editingRecurring) * 100) : 0,
@@ -241,8 +255,12 @@ export function PurchaseForm({
               ? `Dividindo em partes iguais entre ${chosen.length} pessoas.`
               : `Marque mais de uma pessoa para dividir ${recurring ? 'a cobrança' : 'a compra'}.`}
           </p>
+          {people.length > SEARCH_FROM && (
+            <SearchInput label="Buscar pessoa" placeholder={`Buscar entre ${people.length} pessoas`} value={personQuery} onChange={setPersonQuery} />
+          )}
           <div className="who">
-            {people.map((p) => (
+            {personKey && shownPeople.every((p) => personIds.includes(p.id)) && <p className="field-msg who-none">Ninguém com esse nome.</p>}
+            {shownPeople.map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -251,7 +269,7 @@ export function PurchaseForm({
                 onClick={() => setPersonIds((ids) => togglePerson(ids, p.id))}
               >
                 <Avatar name={p.owner ? 'Você' : p.name} color={personColor(p.id, p.owner)} size={52} />
-                <span>{p.owner ? 'Você' : p.name}</span>
+                <span className="who-name" title={p.owner ? undefined : p.name}>{p.owner ? 'Você' : p.name}</span>
               </button>
             ))}
             <Link to="/pessoas" className="who-option who-add">
@@ -265,8 +283,12 @@ export function PurchaseForm({
 
         <fieldset className="field">
           <legend>Em qual cartão?</legend>
+          {cards.length > SEARCH_FROM && (
+            <SearchInput label="Buscar cartão" placeholder={`Buscar entre ${cards.length} cartões`} value={cardQuery} onChange={setCardQuery} />
+          )}
           <div className="card-picker">
-            {cards.map((c, i) => (
+            {cardKey && shownCards.every(({ c }) => c.id === cardId) && <p className="field-msg who-none">Nenhum cartão com esse nome.</p>}
+            {shownCards.map(({ c, i }) => (
               <button
                 key={c.id}
                 type="button"

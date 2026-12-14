@@ -192,10 +192,30 @@ public class RecurringCharge {
      */
     public List<BigDecimal> sharesIn(YearMonth month) {
         int n = people.size();
+        // Soma, das cobranças anteriores, (centavos % n) de cada uma. Entre duas mudanças de valor os centavos
+        // são os mesmos, então cada trecho conta de uma vez (meses x sobra): o custo depende do número de
+        // mudanças de valor, não de quantos meses se passaram desde a primeira cobrança.
+        List<RecurringPrice> sorted = sortedPrices();
+        long offset = rotationOffset(sorted.stream().map(RecurringPrice::getFromYearMonth).toList(),
+                sorted.stream().map(p -> p.getAmount().movePointRight(2).longValueExact()).toList(),
+                getFirstYearMonth(), month, n);
+        return Shares.split(amountIn(month), n, (int) offset);
+    }
+
+    /**
+     * Soma, mod {@code n}, de (centavos % n) das cobranças de {@code first} até o mês anterior a {@code month}.
+     * {@code froms} e {@code cents}: o histórico de valores em ordem; antes do primeiro, vale o primeiro.
+     */
+    static long rotationOffset(List<YearMonth> froms, List<Long> cents, YearMonth first, YearMonth month, int n) {
         long offset = 0;
-        for (YearMonth m = getFirstYearMonth(); m.isBefore(month); m = m.plusMonths(1)) {
-            offset += amountIn(m).movePointRight(2).longValueExact() % n;
+        for (int i = 0; i < froms.size(); i++) {
+            YearMonth from = i == 0 || froms.get(i).isBefore(first) ? first : froms.get(i);
+            YearMonth until = i + 1 < froms.size() && froms.get(i + 1).isBefore(month) ? froms.get(i + 1) : month;
+            long months = ChronoUnit.MONTHS.between(from, until);
+            if (months > 0) {
+                offset = (offset + cents.get(i) % n * (months % n)) % n;
+            }
         }
-        return Shares.split(amountIn(month), n, (int) (offset % n));
+        return offset;
     }
 }

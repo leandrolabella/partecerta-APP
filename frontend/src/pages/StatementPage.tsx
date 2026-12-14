@@ -75,7 +75,7 @@ function Acerto({ cards }: { cards: Card[] }) {
     <div className="page">
       {flash && <Alert tone="success">{flash}</Alert>}
 
-      <div className="acerto-head">
+      <div className={cards.length > 3 ? 'acerto-head is-stacked' : 'acerto-head'}>
         <div>
           <span className="kicker">Acerto do mês</span>
           <h1 className="display">{monthLabel(month)}</h1>
@@ -85,7 +85,7 @@ function Acerto({ cards }: { cards: Card[] }) {
             Todos
           </button>
           {cards.map((c) => (
-            <button key={c.id} aria-pressed={cardId === c.id} onClick={() => update({ cartao: c.id })}>
+            <button key={c.id} title={c.nickname} aria-pressed={cardId === c.id} onClick={() => update({ cartao: c.id })}>
               {c.nickname}
             </button>
           ))}
@@ -418,7 +418,7 @@ function Extrato({
                   <span className="extrato-meta">
                     {formatShortDate(item.purchaseDate)}
                     {showCard && <> · {item.card.nickname}</>}
-                    {shared && <> · dividida: {joinNames(item.shares)}</>}
+                    {shared && <span className="split-names" title={joinNames(item.shares)}>dividida: {joinNames(item.shares)}</span>}
                     {item.hasReceipt && (
                       <span className="has-receipt" title="Tem comprovante">
                         <Icon name="clip" size={14} />
