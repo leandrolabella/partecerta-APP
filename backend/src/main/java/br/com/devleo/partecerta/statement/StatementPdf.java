@@ -97,14 +97,13 @@ public class StatementPdf {
             empty.setSpacingBefore(18);
             doc.add(empty);
         } else {
-            doc.add(section("Quanto cada pessoa deve"));
-            doc.add(peopleTable(statement));
+            addSection(doc, writer, "Quanto cada pessoa deve", peopleTable(statement));
             for (PersonTotal person : statement.people()) {
                 List<StatementItem> items = statement.items().stream()
                         .filter(i -> i.shareOf(person.personId()) != null)
                         .toList();
-                doc.add(section(displayName(person) + "  ·  " + money(person.total())));
-                doc.add(itemsTable(items, person.personId(), allCards));
+                addSection(doc, writer, displayName(person) + "  ·  " + money(person.total()),
+                        itemsTable(items, person.personId(), allCards));
             }
         }
         doc.close();
@@ -137,11 +136,26 @@ public class StatementPdf {
         return table;
     }
 
-    private static Paragraph section(String text) {
-        Paragraph p = new Paragraph(text, SECTION);
-        p.setSpacingBefore(20);
-        p.setSpacingAfter(8);
-        return p;
+    /**
+     * Título seguido da tabela. Se o título, o cabeçalho e a primeira linha não couberem juntos no que resta da
+     * página, a seção começa na próxima: o título nunca fica sozinho no rodapé.
+     */
+    private static void addSection(Document doc, PdfWriter writer, String text, PdfPTable table) {
+        Paragraph title = new Paragraph(text, SECTION);
+        title.setSpacingBefore(20);
+        title.setSpacingAfter(8);
+
+        float width = doc.right() - doc.left();
+        table.setTotalWidth(width);
+        table.calculateHeights(true);
+        double titleLines = Math.ceil(ColumnText.getWidth(title) / width);
+        double needed = title.getSpacingBefore() + titleLines * title.getTotalLeading() + title.getSpacingAfter()
+                + table.getRowHeight(0) + table.getRowHeight(1);
+        if (writer.getVerticalPosition(true) - needed < doc.bottom()) {
+            doc.newPage();
+        }
+        doc.add(title);
+        doc.add(table);
     }
 
     private static PdfPTable peopleTable(StatementResponse s) {
